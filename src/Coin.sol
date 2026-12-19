@@ -174,18 +174,17 @@ contract Coin is ERC20, ReentrancyGuard {
             ? DENOMINATOR
             : Math.mulDiv(reserveBefore, DENOMINATOR * scale, currentSupply, Math.Rounding.Ceil);
 
-        (uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) = _fees(amountAsset, mintFee);
+        (uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) =
+            _fees(amountAsset, mintFee);
         uint256 totalFees = vaultAmount + devAmount + creatorAmount;
         if (totalFees >= amountAsset) revert InvalidFeeConfiguration();
         uint256 amountAfterFees = amountAsset - totalFees;
-        amountCoin = Math.mulDiv(
-            amountAfterFees, DENOMINATOR * scale, price, Math.Rounding.Ceil
-        );
+        amountCoin = Math.mulDiv(amountAfterFees, DENOMINATOR * scale, price, Math.Rounding.Ceil);
         if (amountCoin == 0) revert ZeroAmount();
         if (otherCoin == address(0)) revert MissingOtherCoin();
 
         asset.safeTransferFrom(msg.sender, address(this), amountAsset);
-        _sendFees(vaultAmount, devAmount, creatorAmount);
+        (devAmount, creatorAmount) = _sendFees(vaultAmount, devAmount, creatorAmount);
         _mint(receiver, amountCoin);
 
         cumulativeVolume += amountAsset;
@@ -223,10 +222,13 @@ contract Coin is ERC20, ReentrancyGuard {
         if (amountCoin >= currentSupply) revert SupplyWouldBecomeZero();
 
         uint256 reserveBefore = asset.balanceOf(address(this));
-        uint256 scale = _assetScale();
-        uint256 price = Math.mulDiv(reserveBefore, DENOMINATOR * scale, currentSupply);
-        uint256 amountBeforeFeesWad = Math.mulDiv(amountCoin, price, DENOMINATOR);
-        uint256 amountBeforeFees = amountBeforeFeesWad / scale;
+        uint256 price;
+        uint256 amountBeforeFees;
+        {
+            uint256 scale = _assetScale();
+            price = Math.mulDiv(reserveBefore, DENOMINATOR * scale, currentSupply);
+            amountBeforeFees = Math.mulDiv(amountCoin, price, DENOMINATOR) / scale;
+        }
         if (amountBeforeFees == 0) revert ZeroAmount();
 
         (uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) =
@@ -238,20 +240,16 @@ contract Coin is ERC20, ReentrancyGuard {
         if (amountBeforeFees > reserveBefore) revert InsufficientReserve();
 
         _burn(msg.sender, amountCoin);
-        _sendFees(vaultAmount, devAmount, creatorAmount);
+        (devAmount, creatorAmount) = _sendFees(vaultAmount, devAmount, creatorAmount);
         asset.safeTransfer(msg.sender, amountAsset);
 
         cumulativeVolume += amountBeforeFees;
         cumulativeFees += totalFees;
         tradeCount++;
+        currentSupply -= amountCoin;
+        reserveBefore -= amountAsset + vaultAmount + devAmount + creatorAmount;
         emit Burn(
-            msg.sender,
-            amountAsset,
-            amountCoin,
-            price,
-            currentSupply - amountCoin,
-            reserveBefore - amountBeforeFees,
-            totalFees
+            msg.sender, amountAsset, amountCoin, price, currentSupply, reserveBefore, totalFees
         );
         emit FeeDistribution(
             msg.sender,
@@ -282,10 +280,20 @@ contract Coin is ERC20, ReentrancyGuard {
         creatorAmount = Math.mulDiv(amount, creatorFee, DENOMINATOR, Math.Rounding.Ceil);
     }
 
-    function _sendFees(uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) internal {
+    // A refused dev or creator fee (for example a blocklisted receiver) must not block buys and
+    // sells. That fee stays in this coin's reserve and the returned amount for it is 0.
+    function _sendFees(uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount)
+        internal
+        returns (uint256 devPaid, uint256 creatorPaid)
+    {
         if (vaultAmount > 0) asset.safeTransfer(otherCoin, vaultAmount);
-        if (devAmount > 0) asset.safeTransfer(accumulatorVault, devAmount);
-        if (creatorAmount > 0) asset.safeTransfer(vaultCreator, creatorAmount);
+        devPaid = _tryPayFee(accumulatorVault, devAmount);
+        creatorPaid = _tryPayFee(vaultCreator, creatorAmount);
+    }
+
+    function _tryPayFee(address receiver, uint256 amount) internal returns (uint256) {
+        if (amount == 0 || !asset.trySafeTransfer(receiver, amount)) return 0;
+        return amount;
     }
 
     function _assetScale() internal view returns (uint256) {
