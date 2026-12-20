@@ -5,7 +5,7 @@ import { Test, Vm } from "forge-std/Test.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { AccumulatorVault } from "../src/AccumulatorVault.sol";
 import { ChainlinkAdapterFactory } from "../src/ChainlinkAdapterFactory.sol";
-import { Coin } from "../src/Coin.sol";
+import { Coin, CoinConfig } from "../src/Coin.sol";
 import { Karma } from "../src/Karma.sol";
 import { KarmaAdapterFactory } from "../src/KarmaAdapterFactory.sol";
 import { PredictionPool } from "../src/PredictionPool.sol";
@@ -31,7 +31,10 @@ contract MockFeed is IAggregatorV3 {
 }
 
     contract MockOracle is IOracle {
+        error OracleReadFailed();
+
         uint256 public value;
+        bool public shouldRevert;
 
         constructor(uint256 initialValue) {
             value = initialValue;
@@ -41,7 +44,12 @@ contract MockFeed is IAggregatorV3 {
             value = newValue;
         }
 
+        function setShouldRevert(bool enabled) external {
+            shouldRevert = enabled;
+        }
+
         function readValue() external view returns (uint256) {
+            if (shouldRevert) revert OracleReadFailed();
             return value;
         }
 
@@ -303,6 +311,41 @@ contract MockFeed is IAggregatorV3 {
             assertTrue(foundBurn, "Burn event not emitted");
         }
 
+        function test_sellChecksSupplyBeforeRebalance() public {
+            uint256 supply = bull.totalSupply();
+            initialOracle.setShouldRevert(true);
+
+            vm.expectRevert(Coin.SupplyWouldBecomeZero.selector);
+            bull.sell(supply);
+
+            vm.expectRevert(MockOracle.OracleReadFailed.selector);
+            bull.sell(1);
+        }
+
+        function test_constructorRejectsSelfAsFeeReceiver() public {
+            _assertSelfFeeReceiverReverts(true);
+            _assertSelfFeeReceiverReverts(false);
+        }
+
+        function _assertSelfFeeReceiverReverts(bool selfVaultCreator) private {
+            uint64 nonce = vm.getNonce(address(this));
+            address predicted = vm.computeCreateAddress(address(this), nonce);
+            CoinConfig memory config = CoinConfig({
+                name: "Bull",
+                symbol: "BULL",
+                asset: address(baseToken),
+                vaultCreator: selfVaultCreator ? predicted : address(this),
+                predictionPool: address(pool),
+                accumulatorVault: selfVaultCreator ? address(vault) : predicted,
+                mintFee: MINT_FEE,
+                burnFee: BURN_FEE,
+                creatorFee: CREATOR_FEE,
+                devFee: DEV_FEE
+            });
+            vm.expectRevert(Coin.ZeroAddress.selector);
+            new Coin(config);
+        }
+
         event Rebalanced(
             address indexed caller,
             uint256 indexed blockNumber,
@@ -485,6 +528,36 @@ contract MockFeed is IAggregatorV3 {
             // Tax 2nd transfer (pool -> bearCoin deposit) to trigger line 182 check.
             fotToken.setFeeOnTransferFrom(false);
             fotToken.setTaxOnlyTransferIndex(2);
+
+            vm.expectRevert(PredictionPool.FeeOnTransferNotSupported.selector);
+            _createPoolWithToken(address(fotToken));
+        }
+
+        function _setupSenderDebitToken(uint256 taxIndex)
+            private
+            returns (MockFeeOnTransferToken fotToken)
+        {
+            fotToken = new MockFeeOnTransferToken();
+            fotToken.mint(address(this), INITIAL_DEPOSIT);
+            fotToken.approve(address(poolFactory), type(uint256).max);
+            fotToken.setFeeOnTransferFrom(false);
+            fotToken.setSenderDebitOnly(true);
+            fotToken.setTaxOnlyTransferIndex(taxIndex);
+        }
+
+        function test_createPool_revertsOnSenderDebitToken_bullDepositCheck() public {
+            MockFeeOnTransferToken fotToken = _setupSenderDebitToken(1);
+
+            vm.expectRevert(PredictionPool.FeeOnTransferNotSupported.selector);
+            _createPoolWithToken(address(fotToken));
+        }
+
+        function test_createPool_revertsOnSenderDebitToken_bearDepositCheck() public {
+            MockFeeOnTransferToken fotToken = _setupSenderDebitToken(2);
+
+            uint64 nonce = vm.getNonce(address(poolFactory));
+            address predictedPool = vm.computeCreateAddress(address(poolFactory), nonce);
+            fotToken.mint(predictedPool, 10e18);
 
             vm.expectRevert(PredictionPool.FeeOnTransferNotSupported.selector);
             _createPoolWithToken(address(fotToken));

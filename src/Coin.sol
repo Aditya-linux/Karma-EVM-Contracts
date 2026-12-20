@@ -94,6 +94,7 @@ contract Coin is ERC20, ReentrancyGuard {
         if (
             config.asset == address(0) || config.vaultCreator == address(0)
                 || config.predictionPool == address(0) || config.accumulatorVault == address(0)
+                || config.vaultCreator == address(this) || config.accumulatorVault == address(this)
         ) revert ZeroAddress();
         if (
             config.mintFee + config.creatorFee + config.devFee > DENOMINATOR
@@ -190,14 +191,16 @@ contract Coin is ERC20, ReentrancyGuard {
         cumulativeVolume += amountAsset;
         cumulativeFees += totalFees;
         tradeCount++;
+        currentSupply += amountCoin;
+        reserveBefore += amountAsset - (vaultAmount + devAmount + creatorAmount);
         emit Mint(
             msg.sender,
             receiver,
             amountAsset,
             amountCoin,
             price,
-            currentSupply + amountCoin,
-            asset.balanceOf(address(this)),
+            currentSupply,
+            reserveBefore,
             totalFees
         );
         emit FeeDistribution(
@@ -216,10 +219,9 @@ contract Coin is ERC20, ReentrancyGuard {
 
     function sell(uint256 amountCoin) external nonReentrant returns (uint256 amountAsset) {
         if (amountCoin == 0) revert ZeroAmount();
-        IPoolRebalance(predictionPool).rebalance();
-
         uint256 currentSupply = totalSupply();
         if (amountCoin >= currentSupply) revert SupplyWouldBecomeZero();
+        IPoolRebalance(predictionPool).rebalance();
 
         uint256 reserveBefore = asset.balanceOf(address(this));
         uint256 price;
