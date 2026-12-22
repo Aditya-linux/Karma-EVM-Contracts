@@ -82,6 +82,20 @@ contract PoolInitialDepositTest is Test {
         assertEq(pool.bearCoin().totalSupply(), 1e12);
     }
 
+    // Selling is the only way to burn coins, and it always leaves at least 1 wei.
+    function test_sellingCannotEmptyACoin() public {
+        PredictionPool pool = _createPool(1_000e18);
+        Coin bull = pool.bullCoin();
+        uint256 held = bull.balanceOf(address(this));
+        assertEq(bull.totalSupply(), held);
+
+        vm.expectRevert(Coin.SupplyWouldBecomeZero.selector);
+        bull.sell(held);
+
+        bull.sell(held - 1);
+        assertEq(bull.totalSupply(), 1);
+    }
+
     function test_buyerOfFundedSideGetsOnlyOwnShare() public {
         PredictionPool pool = _createPool(1_000e18);
         Coin bear = _moveValueIntoBear(pool);
