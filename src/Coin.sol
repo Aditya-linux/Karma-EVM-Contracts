@@ -136,6 +136,7 @@ contract Coin is ERC20, ReentrancyGuard {
 
     function priceBuy() public view returns (uint256) {
         uint256 supply = totalSupply();
+        // slither-disable-next-line incorrect-equality
         if (supply == 0) return DENOMINATOR;
         return Math.mulDiv(
             asset.balanceOf(address(this)), DENOMINATOR * _assetScale(), supply, Math.Rounding.Ceil
@@ -144,6 +145,7 @@ contract Coin is ERC20, ReentrancyGuard {
 
     function priceSell() public view returns (uint256) {
         uint256 supply = totalSupply();
+        // slither-disable-next-line incorrect-equality
         if (supply == 0) return DENOMINATOR;
         return Math.mulDiv(asset.balanceOf(address(this)), DENOMINATOR * _assetScale(), supply);
     }
@@ -175,6 +177,7 @@ contract Coin is ERC20, ReentrancyGuard {
         uint256 amountAfterFees = amountAsset - totalFees;
         amountCoin =
             Math.mulDiv(amountAfterFees, DENOMINATOR * _assetScale(), price, Math.Rounding.Ceil);
+        // slither-disable-next-line incorrect-equality
         if (amountCoin == 0) revert ZeroAmount();
         if (otherCoin == address(0)) revert MissingOtherCoin();
 
@@ -218,6 +221,7 @@ contract Coin is ERC20, ReentrancyGuard {
         uint256 amountBeforeFeesWad = Math.mulDiv(amountCoin, price, DENOMINATOR);
         uint256 scale = _assetScale();
         uint256 amountBeforeFees = amountBeforeFeesWad / scale;
+        // slither-disable-next-line incorrect-equality
         if (amountBeforeFees == 0) revert ZeroAmount();
 
         (uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) =
@@ -285,6 +289,7 @@ contract Coin is ERC20, ReentrancyGuard {
     }
 
     function _tryPayFee(address receiver, uint256 amount) internal returns (uint256) {
+        // slither-disable-next-line incorrect-equality
         if (amount == 0 || !asset.trySafeTransfer(receiver, amount)) return 0;
         return amount;
     }
