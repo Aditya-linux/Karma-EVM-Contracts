@@ -94,7 +94,6 @@ contract Coin is ERC20, ReentrancyGuard {
         if (
             config.asset == address(0) || config.vaultCreator == address(0)
                 || config.predictionPool == address(0) || config.accumulatorVault == address(0)
-                || config.vaultCreator == address(this) || config.accumulatorVault == address(this)
         ) revert ZeroAddress();
         if (
             config.mintFee + config.creatorFee + config.devFee > DENOMINATOR
