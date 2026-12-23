@@ -178,9 +178,15 @@ contract PredictionPool is Ownable2Step {
             if (baseToken.balanceOf(address(bullCoin)) - bullBefore != bullDeposit) {
                 revert FeeOnTransferNotSupported();
             }
+            if (baseToken.balanceOf(address(this)) != balBefore + bearDeposit) {
+                revert FeeOnTransferNotSupported();
+            }
             uint256 bearBefore = baseToken.balanceOf(address(bearCoin));
             baseToken.safeTransfer(address(bearCoin), bearDeposit);
             if (baseToken.balanceOf(address(bearCoin)) - bearBefore != bearDeposit) {
+                revert FeeOnTransferNotSupported();
+            }
+            if (baseToken.balanceOf(address(this)) != balBefore) {
                 revert FeeOnTransferNotSupported();
             }
 
