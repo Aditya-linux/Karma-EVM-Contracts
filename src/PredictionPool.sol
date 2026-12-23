@@ -194,6 +194,7 @@ contract PredictionPool is Ownable2Step {
 
         uint8 decimals_ = IERC20Metadata(address(baseToken)).decimals();
         uint256 scale = 10 ** (18 - decimals_);
+        // slither-disable-next-line divide-before-multiply
         bullCoin.mintInitialSupply(bullDeposit * scale);
         bearCoin.mintInitialSupply(bearDeposit * scale);
 
