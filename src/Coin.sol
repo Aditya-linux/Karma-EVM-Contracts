@@ -94,6 +94,7 @@ contract Coin is ERC20, ReentrancyGuard {
         if (
             config.asset == address(0) || config.vaultCreator == address(0)
                 || config.predictionPool == address(0) || config.accumulatorVault == address(0)
+                || config.vaultCreator == address(this) || config.accumulatorVault == address(this)
         ) revert ZeroAddress();
         if (
             config.mintFee + config.creatorFee + config.devFee > DENOMINATOR
@@ -137,15 +138,13 @@ contract Coin is ERC20, ReentrancyGuard {
     function priceBuy() public view returns (uint256) {
         uint256 supply = totalSupply();
         if (supply == 0) return DENOMINATOR;
-        return Math.mulDiv(
-            asset.balanceOf(address(this)), DENOMINATOR * _assetScale(), supply, Math.Rounding.Ceil
-        );
+        return _price(asset.balanceOf(address(this)), supply, _assetScale(), Math.Rounding.Ceil);
     }
 
     function priceSell() public view returns (uint256) {
         uint256 supply = totalSupply();
         if (supply == 0) return DENOMINATOR;
-        return Math.mulDiv(asset.balanceOf(address(this)), DENOMINATOR * _assetScale(), supply);
+        return _price(asset.balanceOf(address(this)), supply, _assetScale(), Math.Rounding.Floor);
     }
 
     function calculateFees(uint256 amount, uint256 vaultFee, uint256 _devFee, uint256 _creatorFee)
@@ -170,9 +169,7 @@ contract Coin is ERC20, ReentrancyGuard {
         uint256 reserveBefore = asset.balanceOf(address(this));
         uint256 currentSupply = totalSupply();
         uint256 scale = _assetScale();
-        uint256 price = currentSupply == 0
-            ? DENOMINATOR
-            : Math.mulDiv(reserveBefore, DENOMINATOR * scale, currentSupply, Math.Rounding.Ceil);
+        uint256 price = _price(reserveBefore, currentSupply, scale, Math.Rounding.Ceil);
 
         (uint256 vaultAmount, uint256 devAmount, uint256 creatorAmount) =
             _fees(amountAsset, mintFee);
@@ -227,7 +224,7 @@ contract Coin is ERC20, ReentrancyGuard {
         uint256 amountBeforeFees;
         {
             uint256 scale = _assetScale();
-            price = Math.mulDiv(reserveBefore, DENOMINATOR * scale, currentSupply);
+            price = _price(reserveBefore, currentSupply, scale, Math.Rounding.Floor);
             amountBeforeFees = Math.mulDiv(amountCoin, price, DENOMINATOR) / scale;
         }
         if (amountBeforeFees == 0) revert ZeroAmount();
@@ -295,6 +292,15 @@ contract Coin is ERC20, ReentrancyGuard {
     function _tryPayFee(address receiver, uint256 amount) internal returns (uint256) {
         if (amount == 0 || !asset.trySafeTransfer(receiver, amount)) return 0;
         return amount;
+    }
+
+    function _price(uint256 reserve, uint256 supply, uint256 scale, Math.Rounding rounding)
+        internal
+        pure
+        returns (uint256)
+    {
+        if (supply == 0) return DENOMINATOR;
+        return Math.mulDiv(reserve, DENOMINATOR * scale, supply, rounding);
     }
 
     function _assetScale() internal view returns (uint256) {
