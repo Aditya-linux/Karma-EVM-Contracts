@@ -304,6 +304,7 @@ contract Coin is ERC20, ReentrancyGuard {
         pure
         returns (uint256)
     {
+        // slither-disable-next-line incorrect-equality
         if (supply == 0) return DENOMINATOR;
         return Math.mulDiv(reserve, DENOMINATOR * scale, supply, rounding);
     }
