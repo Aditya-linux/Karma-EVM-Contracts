@@ -63,6 +63,7 @@ contract PredictionPool is Ownable2Step {
     error PoolAlreadyInitialized();
     error InitialDepositMismatch();
     error FeeOnTransferNotSupported();
+    error InitialDepositTooSmall();
 
     event OracleUpdated(address indexed previousOracle, address indexed newOracle);
     event PoolInitialized(
@@ -167,35 +168,34 @@ contract PredictionPool is Ownable2Step {
 
         uint256 bullDeposit = initialDeposit_ / 2;
         uint256 bearDeposit = initialDeposit_ - bullDeposit;
-        if (initialDeposit_ > 0) {
-            uint256 balBefore = baseToken.balanceOf(address(this));
-            baseToken.safeTransferFrom(msg.sender, address(this), initialDeposit_);
-            if (baseToken.balanceOf(address(this)) - balBefore != initialDeposit_) {
-                revert FeeOnTransferNotSupported();
-            }
-            uint256 bullBefore = baseToken.balanceOf(address(bullCoin));
-            baseToken.safeTransfer(address(bullCoin), bullDeposit);
-            if (baseToken.balanceOf(address(bullCoin)) - bullBefore != bullDeposit) {
-                revert FeeOnTransferNotSupported();
-            }
-            if (baseToken.balanceOf(address(this)) != balBefore + bearDeposit) {
-                revert FeeOnTransferNotSupported();
-            }
-            uint256 bearBefore = baseToken.balanceOf(address(bearCoin));
-            baseToken.safeTransfer(address(bearCoin), bearDeposit);
-            if (baseToken.balanceOf(address(bearCoin)) - bearBefore != bearDeposit) {
-                revert FeeOnTransferNotSupported();
-            }
-            if (baseToken.balanceOf(address(this)) != balBefore) {
-                revert FeeOnTransferNotSupported();
-            }
-
-            uint8 decimals_ = IERC20Metadata(address(baseToken)).decimals();
-            uint256 scale = 10 ** (18 - decimals_);
-            // slither-disable-next-line divide-before-multiply
-            bullCoin.mintInitialSupply(bullDeposit * scale);
-            bearCoin.mintInitialSupply(bearDeposit * scale);
+        // An empty coin is priced at par, so its first buyer would take its whole reserve.
+        if (bullDeposit == 0) revert InitialDepositTooSmall();
+        uint256 balBefore = baseToken.balanceOf(address(this));
+        baseToken.safeTransferFrom(msg.sender, address(this), initialDeposit_);
+        if (baseToken.balanceOf(address(this)) - balBefore != initialDeposit_) {
+            revert FeeOnTransferNotSupported();
         }
+        uint256 bullBefore = baseToken.balanceOf(address(bullCoin));
+        baseToken.safeTransfer(address(bullCoin), bullDeposit);
+        if (baseToken.balanceOf(address(bullCoin)) - bullBefore != bullDeposit) {
+            revert FeeOnTransferNotSupported();
+        }
+        if (baseToken.balanceOf(address(this)) != balBefore + bearDeposit) {
+            revert FeeOnTransferNotSupported();
+        }
+        uint256 bearBefore = baseToken.balanceOf(address(bearCoin));
+        baseToken.safeTransfer(address(bearCoin), bearDeposit);
+        if (baseToken.balanceOf(address(bearCoin)) - bearBefore != bearDeposit) {
+            revert FeeOnTransferNotSupported();
+        }
+        if (baseToken.balanceOf(address(this)) != balBefore) {
+            revert FeeOnTransferNotSupported();
+        }
+
+        uint8 decimals_ = IERC20Metadata(address(baseToken)).decimals();
+        uint256 scale = 10 ** (18 - decimals_);
+        bullCoin.mintInitialSupply(bullDeposit * scale);
+        bearCoin.mintInitialSupply(bearDeposit * scale);
 
         emit PoolInitialized(
             vaultCreator, initialDeposit_, bullDeposit, bearDeposit, block.timestamp
